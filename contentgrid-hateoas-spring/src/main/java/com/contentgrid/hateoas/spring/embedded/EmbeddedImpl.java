@@ -5,9 +5,7 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import lombok.AccessLevel;
 import lombok.NonNull;
-import lombok.RequiredArgsConstructor;
 import org.springframework.hateoas.CollectionModel;
 import org.springframework.hateoas.Link;
 import org.springframework.hateoas.RepresentationModel;
@@ -17,8 +15,8 @@ import org.springframework.hateoas.server.core.EmbeddedWrappers;
 /**
  * Helper for constructing multiple {@code _embedded} items
  */
-@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
+
     private static final EmbeddedWrappers EW = new EmbeddedWrappers(false);
 
     private final RepresentationModel<?> parent;
@@ -26,6 +24,16 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
     private final boolean omitEmptyCollections;
 
     private final Map<Class<? extends RepresentationModel<?>>, EmbeddedWrapper> wrappers = new LinkedHashMap<>();
+
+    EmbeddedImpl(@NonNull RepresentationModel<?> parent, boolean omitEmptyCollections) {
+        this.parent = parent;
+        this.omitEmptyCollections = omitEmptyCollections;
+
+        if (parent instanceof CollectionModel<?>) {
+            // We can't place _embedded in a collection model; otherwise we would get _embedded directly inside of _embedded; which is invalid
+            throw new IllegalArgumentException("Parent of Embedded can not be a CollectionModel");
+        }
+    }
 
     @Override
     public EmbeddedBuilder add(CollectionModel<?> collectionModel) {
