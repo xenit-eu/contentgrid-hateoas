@@ -1,5 +1,7 @@
 package com.contentgrid.hateoas.spring.embedded;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -103,7 +105,12 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
         return this;
     }
 
-    public CollectionModel<?> toCollectionModel()  {
+    /**
+     * Internal method that is called by jackson to serialize the embedded data into {@code _embedded}
+     */
+    @JsonUnwrapped
+    @JsonProperty
+    CollectionModel<?> toCollectionModel()  {
         return new DelegatingCollectionModel(parent, wrappers.values());
     }
 

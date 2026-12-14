@@ -1,0 +1,195 @@
+package com.contentgrid.hateoas.spring.embedded;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.hateoas.CollectionModel;
+import org.springframework.hateoas.Link;
+import org.springframework.hateoas.MediaTypes;
+import org.springframework.hateoas.RepresentationModel;
+import org.springframework.hateoas.config.EnableHypermediaSupport;
+import org.springframework.hateoas.config.EnableHypermediaSupport.HypermediaType;
+import org.springframework.hateoas.mediatype.MediaTypeConfigurationCustomizer;
+import org.springframework.hateoas.mediatype.hal.HalConfiguration;
+import org.springframework.hateoas.mediatype.hal.forms.HalFormsConfiguration;
+import org.springframework.hateoas.server.core.Relation;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
+
+class EmbeddedJacksonAutoConfigurationTest {
+
+    @SpringBootConfiguration
+    @EnableAutoConfiguration
+    @EnableHypermediaSupport(type = {HypermediaType.HAL, HypermediaType.HAL_FORMS})
+    static class TestApplication {
+
+        @RestController
+        static class TestController {
+
+            @GetMapping("/root")
+            RootModel root() {
+                return createRoot();
+            }
+
+            @GetMapping("/empty")
+            RootModel empty() {
+                return new RootModel("empty", null, null);
+            }
+        }
+    }
+
+    /**
+     * User-supplied customizers that replace the mapper customizer (instead of chaining to it).
+     * They rename {@code name} to {@code title}, so it is visible that they are applied.
+     */
+    @Configuration(proxyBeanMethods = false)
+    static class UserCustomizerConfiguration {
+
+        @Bean
+        MediaTypeConfigurationCustomizer<HalConfiguration> userHalCustomizer() {
+            return config -> config.withMapperBuilderCustomizer(builder -> builder.addModule(renameModule()));
+        }
+
+        @Bean
+        MediaTypeConfigurationCustomizer<HalFormsConfiguration> userHalFormsCustomizer() {
+            return config -> config.withMapperBuilderCustomizer(builder -> builder.addModule(renameModule()));
+        }
+
+        private static SimpleModule renameModule() {
+            return new SimpleModule("rename-name")
+                    .setMixInAnnotation(RootModel.class, RenameNameMixin.class);
+        }
+
+        abstract static class RenameNameMixin {
+
+            @JsonProperty("title")
+            abstract String getName();
+        }
+    }
+
+    @RequiredArgsConstructor
+    static class RootModel extends RepresentationModel<RootModel> implements HasEmbeddedData {
+
+        @Getter
+        private final String name;
+
+        // Private fields without getters: only picked up by HasEmbeddedData
+
+        private final CollectionModel<ItemModel> items;
+
+        private final SingleModel single;
+    }
+
+    @Relation(collectionRelation = "items")
+    @RequiredArgsConstructor
+    @Getter
+    static class ItemModel extends RepresentationModel<ItemModel> {
+
+        private final String id;
+    }
+
+    @Relation(itemRelation = "single")
+    @RequiredArgsConstructor
+    @Getter
+    static class SingleModel extends RepresentationModel<SingleModel> {
+
+        private final String id;
+    }
+
+    static RootModel createRoot() {
+        var root = new RootModel(
+                "the-root",
+                CollectionModel.of(List.of(new ItemModel("a1"), new ItemModel("a2"))),
+                new SingleModel("s")
+        );
+        root.add(Link.of("/root"));
+        return root;
+    }
+
+    @Nested
+    @SpringBootTest(classes = TestApplication.class)
+    @AutoConfigureMockMvc
+    class DefaultConfiguration {
+
+        @Autowired
+        MockMvc mockMvc;
+
+        @Autowired
+        JsonMapper jsonMapper;
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void embeddedDataIsRenderedAsHalEmbedded(String mediaType) throws Exception {
+            mockMvc.perform(get("/root").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("the-root"))
+                    .andExpect(jsonPath("$._links.self.href").value("/root"))
+                    .andExpect(jsonPath("$._embedded.items.length()").value(2))
+                    .andExpect(jsonPath("$._embedded.items[0].id").value("a1"))
+                    .andExpect(jsonPath("$._embedded.single.id").value("s"))
+                    .andExpect(jsonPath("$.embeddeds").doesNotExist())
+                    .andExpect(jsonPath("$.items").doesNotExist())
+                    .andExpect(jsonPath("$.single").doesNotExist());
+        }
+
+        @Test
+        void noEmbeddedData() throws Exception {
+            mockMvc.perform(get("/empty").accept(MediaTypes.HAL_JSON))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("empty"))
+                    .andExpect(jsonPath("$._embedded").doesNotExist())
+                    .andExpect(jsonPath("$.embeddeds").doesNotExist());
+        }
+
+        @Test
+        void embeddedDataIsIgnoredByDefaultMapper() {
+            var json = jsonMapper.readTree(jsonMapper.writeValueAsString(createRoot()));
+
+            assertThat(json.propertyNames()).containsExactlyInAnyOrder("name", "links");
+        }
+    }
+
+    @Nested
+    @SpringBootTest(classes = {TestApplication.class, UserCustomizerConfiguration.class})
+    @AutoConfigureMockMvc
+    class WithUserCustomizers {
+
+        @Autowired
+        MockMvc mockMvc;
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void userCustomizerAndEmbeddedDataAreBothApplied(String mediaType) throws Exception {
+            mockMvc.perform(get("/root").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    // user customizer applied
+                    .andExpect(jsonPath("$.title").value("the-root"))
+                    .andExpect(jsonPath("$.name").doesNotExist())
+                    // embedded data still rendered
+                    .andExpect(jsonPath("$._embedded.items.length()").value(2))
+                    .andExpect(jsonPath("$._embedded.single.id").value("s"))
+                    .andExpect(jsonPath("$.embeddeds").doesNotExist());
+        }
+    }
+}
