@@ -1,0 +1,134 @@
+package com.contentgrid.hateoas.spring.embedded;
+
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import org.springframework.hateoas.CollectionModel;
+import org.springframework.hateoas.Link;
+import org.springframework.hateoas.RepresentationModel;
+import org.springframework.hateoas.server.core.EmbeddedWrapper;
+import org.springframework.hateoas.server.core.EmbeddedWrappers;
+
+/**
+ * Helper for constructing multiple {@code _embedded} items
+ */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
+    private static final EmbeddedWrappers EW = new EmbeddedWrappers(false);
+
+    private final RepresentationModel<?> parent;
+
+    private final boolean omitEmptyCollections;
+
+    private final Map<Class<? extends RepresentationModel<?>>, EmbeddedWrapper> wrappers = new LinkedHashMap<>();
+
+    @Override
+    public EmbeddedBuilder add(CollectionModel<?> collectionModel) {
+        if (collectionModel == null) {
+            return this;
+        }
+        var content = collectionModel.getContent();
+        if (content.isEmpty()) {
+            if (omitEmptyCollections) {
+                return this;
+            }
+            var resolvedType = collectionModel.getResolvableType()
+                    .as(CollectionModel.class) // Resolve down to the collection model, so we can determine the item type based on the generic parameter
+                    .getGeneric(0) // First generic parameter of CollectionModel<T> is the type
+                    .resolve();
+            if (resolvedType != null) {
+                addNew(EW.emptyCollectionOf(resolvedType));
+            }
+        } else {
+            addNew(EW.wrap(content));
+        }
+
+        return this;
+    }
+
+    private void addNew(EmbeddedWrapper wrapper) {
+        var targetType = (Class<? extends RepresentationModel<?>>) wrapper.getRelTargetType().asSubclass(RepresentationModel.class);
+        if (wrappers.putIfAbsent(targetType, wrapper) != null) {
+            throw new IllegalArgumentException("Only a single collection or item of %s can be added".formatted(targetType));
+        }
+    }
+
+    @Override
+    public EmbeddedBuilder add(RepresentationModel<?> representationModel) {
+        if (representationModel instanceof CollectionModel<?> collectionModel) {
+            return add(collectionModel);
+        }
+
+        if (representationModel != null) {
+            addNew(EW.wrap(representationModel));
+        }
+
+        return this;
+    }
+
+    @Override
+    public <T extends RepresentationModel<T>> CollectionModel<T> getCollection(@NonNull Class<T> type) {
+        var wrapper = wrappers.get(type);
+        if (wrapper == null) {
+            return CollectionModel.empty(type);
+        }
+        if (!wrapper.isCollectionValue()) {
+            throw new IllegalArgumentException("Type %s is not present as a collection".formatted(type));
+        }
+
+        var model = CollectionModel.of((Collection<T>)wrapper.getValue());
+        if (model.getContent().isEmpty()) {
+            // Only add a fallback type when it's necessary because the collection is empty
+            model = model.withFallbackType(type);
+        }
+        return model;
+    }
+
+    @Override
+    public <T extends RepresentationModel<T>> T getItem(@NonNull Class<T> type) {
+        var wrapper = wrappers.get(type);
+        if (wrapper == null) {
+            return null;
+        }
+        if (wrapper.isCollectionValue()) {
+            throw new IllegalArgumentException("Type %s is not present as an item".formatted(type));
+        }
+        return (T)wrapper.getValue();
+    }
+
+    public Embedded build() {
+        return this;
+    }
+
+    public CollectionModel<?> toCollectionModel()  {
+        return new DelegatingCollectionModel(parent, wrappers.values());
+    }
+
+    private static class DelegatingCollectionModel extends CollectionModel<EmbeddedWrapper> {
+
+        private final RepresentationModel<?> parent;
+
+        public DelegatingCollectionModel(@NonNull RepresentationModel<?> parent, Collection<EmbeddedWrapper> wrappers) {
+            super(wrappers);
+            this.parent = parent;
+        }
+
+        /**
+         * Overriding this to make sure that the marker link added to signal the need for curie-ing is added to the
+         * outer representation model.
+         * <p>
+         * Copied from {@code org.springframework.hateoas.mediatype.hal.HalModelBuilder.HalRepresentationModel}
+         *
+         * @see <a href=https://github.com/spring-projects/spring-hateoas/commit/08bc96493e074f345566522216594df48db380a9>https://github.com/spring-projects/spring-hateoas/commit/08bc96493e074f345566522216594df48db380a9</a>
+         */
+        @Override
+        public CollectionModel<EmbeddedWrapper> add(Link link) {
+            parent.add(link);
+            return this;
+        }
+    }
+
+}
