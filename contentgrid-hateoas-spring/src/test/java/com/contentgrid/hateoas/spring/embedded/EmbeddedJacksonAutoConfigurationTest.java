@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.List;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +57,25 @@ class EmbeddedJacksonAutoConfigurationTest {
             RootModel empty() {
                 return new RootModel("empty", null, null);
             }
+
+            @GetMapping("/getters")
+            GettersModel getters() {
+                return new GettersModel(
+                        "getters",
+                        CollectionModel.of(List.of(new ItemModel("a1"))),
+                        new SingleModel("s")
+                );
+            }
+
+            @GetMapping("/explicit-embedded")
+            ExplicitEmbeddedModel explicitEmbedded() {
+                return new ExplicitEmbeddedModel(new SingleModel("s"));
+            }
+
+            @GetMapping("/no-embedded")
+            NoEmbeddedModel noEmbedded() {
+                return new NoEmbeddedModel(new SingleModel("s"));
+            }
         }
     }
 
@@ -97,6 +117,48 @@ class EmbeddedJacksonAutoConfigurationTest {
         // Private fields without getters: only picked up by HasEmbeddedData
 
         private final CollectionModel<ItemModel> items;
+
+        private final SingleModel single;
+    }
+
+    /**
+     * Representation models that are exposed with getters: only rendered as a regular property when explicitly included
+     */
+    @RequiredArgsConstructor
+    @Getter
+    static class GettersModel extends RepresentationModel<GettersModel> implements HasEmbeddedData {
+
+        private final String name;
+
+        private final CollectionModel<ItemModel> items;
+
+        @JsonProperty
+        private final SingleModel single;
+    }
+
+    /**
+     * An {@link Embedded} property without implementing {@link HasEmbeddedData}
+     */
+    @Getter
+    static class ExplicitEmbeddedModel extends RepresentationModel<ExplicitEmbeddedModel> {
+
+        private final SingleModel single;
+
+        @JsonUnwrapped
+        private final Embedded embedded;
+
+        ExplicitEmbeddedModel(SingleModel single) {
+            this.single = single;
+            this.embedded = Embedded.in(this).add(single).build();
+        }
+    }
+
+    /**
+     * No {@link Embedded} property, so representation models are regular properties
+     */
+    @RequiredArgsConstructor
+    @Getter
+    static class NoEmbeddedModel extends RepresentationModel<NoEmbeddedModel> {
 
         private final SingleModel single;
     }
@@ -160,6 +222,39 @@ class EmbeddedJacksonAutoConfigurationTest {
                     .andExpect(jsonPath("$.name").value("empty"))
                     .andExpect(jsonPath("$._embedded").doesNotExist())
                     .andExpect(jsonPath("$.embeddeds").doesNotExist());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void implicitRepresentationModelPropertiesAreRemoved(String mediaType) throws Exception {
+            mockMvc.perform(get("/getters").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("getters"))
+                    .andExpect(jsonPath("$._embedded.items[0].id").value("a1"))
+                    .andExpect(jsonPath("$._embedded.single.id").value("s"))
+                    // only a getter: removed
+                    .andExpect(jsonPath("$.items").doesNotExist())
+                    // explicitly included with @JsonProperty: kept
+                    .andExpect(jsonPath("$.single.id").value("s"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void representationModelPropertiesAreRemovedNextToExplicitEmbeddedProperty(String mediaType) throws Exception {
+            mockMvc.perform(get("/explicit-embedded").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$._embedded.single.id").value("s"))
+                    .andExpect(jsonPath("$.single").doesNotExist())
+                    .andExpect(jsonPath("$.embedded").doesNotExist());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void representationModelPropertiesAreKeptWithoutEmbeddedProperty(String mediaType) throws Exception {
+            mockMvc.perform(get("/no-embedded").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.single.id").value("s"))
+                    .andExpect(jsonPath("$._embedded").doesNotExist());
         }
 
         @Test
