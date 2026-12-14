@@ -44,32 +44,16 @@ class EmbeddedDataReflector {
         }
     }
 
-    private Stream<Class<?>> superClasses(Class<?> type) {
-        return Stream.iterate(type, Objects::nonNull, Class::getSuperclass);
-    }
-
-    private Stream<Class<?>> superClassesAndInterfaces(Class<?> type) {
-        return superClasses(type)
-                .flatMap(t -> Stream.concat(
-                        Stream.of(t),
-                        Arrays.stream(t.getInterfaces())
-                                .flatMap(EmbeddedDataReflector::superClassesAndInterfaces)
-                ))
-                .distinct(); // Make sure we don't accidentally hold duplicate interfaces
-    }
-
     @SneakyThrows(IllegalAccessException.class)
     private Stream<Accessor<?>> getAccessors(Class<? extends RepresentationModel> type) {
         // The private lookup ensures all handles are resolved as if they were accessed by the RepresentationModel class itself
         var lookup = MethodHandles.privateLookupIn(type, MethodHandles.lookup());
 
         return Stream.concat(
-                superClasses(type) // Fields are only present in classes, not interfaces. So we only need to read the parent classes (not their interfaces)
-                        .flatMap(t -> Arrays.stream(t.getDeclaredFields()))
+                Arrays.stream(type.getDeclaredFields())
                         .flatMap(f -> unreflect(lookup, f).stream())  // Gain access to all the fields that our context class can access
                         .map(Accessor::new),
-                superClassesAndInterfaces(type) // Methods are present in both classes and interfaces, so we need to read all of them
-                        .flatMap(t -> Arrays.stream(t.getDeclaredMethods()))
+                Arrays.stream(type.getMethods())
                         .flatMap(m -> unreflect(lookup, m).stream()) // Gain access to all the methods that our context class can access
                         .distinct()
                         .map(Accessor::new)
@@ -98,6 +82,7 @@ class EmbeddedDataReflector {
         }
 
         if (method.getParameterCount() != 0) {
+            // Only getter functions without any parameters are supported
             return Optional.empty();
         }
 

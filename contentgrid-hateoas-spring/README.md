@@ -237,4 +237,5 @@ class MyRootRepresentationModel extends RepresentationModel<MyRootRepresentation
 ```
 
 > [!NOTE]
-> The `HasEmbeddedData` interface makes use of reflection and to access fields and methods, so it might not work in all cases.
+> The `HasEmbeddedData` interface makes use of reflection and to access fields and methods.
+> It _only_ reads non-static fields declared in the class itself, and only uses non-static public methods
