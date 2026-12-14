@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonIncludeProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.List;
@@ -34,6 +36,7 @@ import org.springframework.hateoas.server.core.Relation;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
@@ -75,6 +78,21 @@ class EmbeddedJacksonAutoConfigurationTest {
             @GetMapping("/no-embedded")
             NoEmbeddedModel noEmbedded() {
                 return new NoEmbeddedModel(new SingleModel("s"));
+            }
+
+            @GetMapping("/empty-collection/{omit}")
+            EmptyCollectionModel emptyCollection(@PathVariable boolean omit) {
+                return new EmptyCollectionModel(omit);
+            }
+
+            @GetMapping("/ignore-properties")
+            IgnorePropertiesModel ignoreProperties() {
+                return new IgnorePropertiesModel("visible", "hidden", new SingleModel("s"), new ItemModel("e"));
+            }
+
+            @GetMapping("/include-properties")
+            IncludePropertiesModel includeProperties() {
+                return new IncludePropertiesModel("visible", "hidden", new SingleModel("s"), new ItemModel("e"));
             }
         }
     }
@@ -161,6 +179,52 @@ class EmbeddedJacksonAutoConfigurationTest {
     static class NoEmbeddedModel extends RepresentationModel<NoEmbeddedModel> {
 
         private final SingleModel single;
+    }
+
+    /**
+     * Embeds a typed, but empty, collection
+     */
+    @Getter
+    static class EmptyCollectionModel extends RepresentationModel<EmptyCollectionModel> {
+
+        @JsonUnwrapped
+        private final Embedded embedded;
+
+        EmptyCollectionModel(boolean omitEmptyCollections) {
+            this.embedded = Embedded.in(this, omitEmptyCollections)
+                    .add(CollectionModel.empty(ItemModel.class))
+                    .build();
+        }
+    }
+
+    @JsonIgnoreProperties("secret")
+    @RequiredArgsConstructor
+    @Getter
+    static class IgnorePropertiesModel extends RepresentationModel<IgnorePropertiesModel> implements HasEmbeddedData {
+
+        private final String name;
+
+        private final String secret;
+
+        private final SingleModel single;
+
+        @JsonProperty
+        private final ItemModel explicit;
+    }
+
+    @JsonIncludeProperties({"name", "explicit", "embeddeds", "links"})
+    @RequiredArgsConstructor
+    @Getter
+    static class IncludePropertiesModel extends RepresentationModel<IncludePropertiesModel> implements HasEmbeddedData {
+
+        private final String name;
+
+        private final String secret;
+
+        private final SingleModel single;
+
+        @JsonProperty
+        private final ItemModel explicit;
     }
 
     @Relation(collectionRelation = "items")
@@ -255,6 +319,49 @@ class EmbeddedJacksonAutoConfigurationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.single.id").value("s"))
                     .andExpect(jsonPath("$._embedded").doesNotExist());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void emptyCollectionIsRenderedWhenNotOmitted(String mediaType) throws Exception {
+            mockMvc.perform(get("/empty-collection/false").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$._embedded.items").isArray())
+                    .andExpect(jsonPath("$._embedded.items").isEmpty());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void emptyCollectionIsOmitted(String mediaType) throws Exception {
+            mockMvc.perform(get("/empty-collection/true").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$._embedded.items").doesNotExist());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void jsonIgnorePropertiesIsCombinedWithEmbeddedData(String mediaType) throws Exception {
+            mockMvc.perform(get("/ignore-properties").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("visible"))
+                    .andExpect(jsonPath("$.secret").doesNotExist())
+                    .andExpect(jsonPath("$.single").doesNotExist())
+                    .andExpect(jsonPath("$._embedded.single.id").value("s"))
+                    // explicitly included with @JsonProperty: kept
+                    .andExpect(jsonPath("$.explicit.id").value("e"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void jsonIncludePropertiesIsCombinedWithEmbeddedData(String mediaType) throws Exception {
+            mockMvc.perform(get("/include-properties").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("visible"))
+                    .andExpect(jsonPath("$.secret").doesNotExist())
+                    .andExpect(jsonPath("$.single").doesNotExist())
+                    .andExpect(jsonPath("$._embedded.single.id").value("s"))
+                    // explicitly included with @JsonProperty: kept
+                    .andExpect(jsonPath("$.explicit.id").value("e"));
         }
 
         @Test

@@ -120,10 +120,18 @@ public class EmbeddedJacksonAutoConfiguration {
                         .map(BeanPropertyDefinition::getName)
                         .collect(Collectors.toSet());
 
-                return beanProperties.stream()
-                        .filter(property -> !property.getType().isTypeOrSubTypeOf(RepresentationModel.class)
-                                || explicitlyIncluded.contains(property.getName()))
-                        .toList();
+                var iterator = beanProperties.iterator();
+                while(iterator.hasNext()) {
+                    var property = iterator.next();
+                    if (explicitlyIncluded.contains(property.getName())) {
+                        continue; // Keep explicitly included properties
+                    }
+                    if (property.getType().isTypeOrSubTypeOf(RepresentationModel.class)) {
+                        iterator.remove();
+                    }
+                }
+
+                return beanProperties;
             }
         }
     }
