@@ -51,7 +51,7 @@ class EmbeddedImplTest {
         var collectionD = CollectionModel.empty(EmbeddedDRepresentationModel.class);
         var collectionE = new EmbeddedECollectionModel(List.of());
 
-        var embedded = EmbeddedBuilder.in(root, omitCollections)
+        var embedded = Embedded.in(root, omitCollections)
                 .add(collectionA)
                 .add(collectionB)
                 .add((RepresentationModel<?>) collectionD)
@@ -90,7 +90,7 @@ class EmbeddedImplTest {
         var collectionB = List.of(new EmbeddedBRepresentationModel());
         var collectionD = List.<EmbeddedDRepresentationModel>of();
 
-        var embedded = EmbeddedBuilder.in(root, omitCollections)
+        var embedded = Embedded.in(root, omitCollections)
                 .add(collectionA, EmbeddedARepresentationModel.class)
                 .add(collectionB, EmbeddedBRepresentationModel.class)
                 .add(collectionD, EmbeddedDRepresentationModel.class)
@@ -123,7 +123,7 @@ class EmbeddedImplTest {
         var itemA = new EmbeddedARepresentationModel();
         var itemB = new EmbeddedBRepresentationModel();
 
-        var embedded = EmbeddedBuilder.in(root)
+        var embedded = Embedded.in(root)
                 .add(itemA)
                 .add(itemB)
                 .add(null)
@@ -144,7 +144,7 @@ class EmbeddedImplTest {
     @Test
     void addDuplicate() {
         var root = new RootRepresentationModel();
-        var builder = EmbeddedBuilder.in(root)
+        var builder = Embedded.in(root)
                 .add(new EmbeddedARepresentationModel());
 
         assertThatThrownBy(() -> builder.add(new EmbeddedARepresentationModel()))

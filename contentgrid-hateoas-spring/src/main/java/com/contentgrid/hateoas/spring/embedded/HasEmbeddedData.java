@@ -16,7 +16,7 @@ public interface HasEmbeddedData {
         if (!(this instanceof RepresentationModel<?> representationModel)) {
             throw new IllegalStateException("Classes implementing %s must also extend %s".formatted(HasEmbeddedData.class, RepresentationModel.class));
         }
-        var builder = EmbeddedBuilder.in(representationModel);
+        var builder = Embedded.in(representationModel);
         EmbeddedDataReflector.getRepresentationModels(representationModel)
                 .forEach(builder::add);
 

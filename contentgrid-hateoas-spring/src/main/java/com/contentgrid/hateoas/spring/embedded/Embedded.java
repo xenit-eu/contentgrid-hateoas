@@ -12,6 +12,27 @@ import org.springframework.hateoas.RepresentationModel;
 public sealed interface Embedded permits EmbeddedImpl {
 
     /**
+     * Creates a new helper for embedding in the parent representation model
+     * <p>
+     * By default, empty collections are omitted, and no empty list will be added.
+     * @param parent The parent representation model that the collections will be embedded in
+     * @return A new helper
+     */
+    static EmbeddedBuilder in(@NonNull RepresentationModel<?> parent) {
+        return in(parent, true);
+    }
+
+    /**
+     * Creates a new helper for embedding in the parent representation model
+     * @param parent The parent representation model that the collections will be embedded in
+     * @param omitEmptyCollections Whether to always omit empty collections
+     * @return A new helper
+     */
+    static EmbeddedBuilder in(@NonNull RepresentationModel<?> parent, boolean omitEmptyCollections) {
+        return new EmbeddedImpl(parent, omitEmptyCollections);
+    }
+
+    /**
      * Gets the embedded collection for a type
      * @param type The exact type to retrieve the collection of
      * @return A collection model, potentially empty if the type is not present in the embedding at all
