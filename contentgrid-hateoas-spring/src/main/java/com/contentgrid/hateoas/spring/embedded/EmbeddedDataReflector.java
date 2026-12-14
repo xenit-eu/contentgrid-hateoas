@@ -82,9 +82,12 @@ class EmbeddedDataReflector {
             return Optional.empty();
         }
 
-        if(method.getDeclaringClass() == RepresentationModel.class || method.getDeclaringClass() == Object.class) {
-            // Exclude e.g. RepresentationModel#removeLinks(), which returns `this` and mutates the model
+        try {
+            // Exclude methods from RepresentationModel, even when they are overridden by a subclass
+            RepresentationModel.class.getMethod(method.getName(), method.getParameterTypes());
             return Optional.empty();
+        } catch (NoSuchMethodException ignored) {
+            // Model-specific methods remain candidates for embedding.
         }
 
         try {

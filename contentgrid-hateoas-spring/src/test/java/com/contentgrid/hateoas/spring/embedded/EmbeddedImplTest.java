@@ -10,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.ResolvableType;
 import org.springframework.hateoas.CollectionModel;
+import org.springframework.hateoas.PagedModel;
 import org.springframework.hateoas.RepresentationModel;
 
 class EmbeddedImplTest {
@@ -158,6 +159,21 @@ class EmbeddedImplTest {
         assertThatThrownBy(() -> builder.add(CollectionModel.of(new EmbeddedARepresentationModel())))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Only a single collection or item of %s can be added", EmbeddedARepresentationModel.class);
+    }
+
+    @Test
+    void parentCanNotBeCollectionModel() {
+        assertThatThrownBy(() -> Embedded.in(CollectionModel.empty(EmbeddedARepresentationModel.class)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Parent of Embedded can not be a CollectionModel");
+
+        assertThatThrownBy(() -> Embedded.in(PagedModel.empty(EmbeddedARepresentationModel.class)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Parent of Embedded can not be a CollectionModel");
+
+        assertThatThrownBy(() -> Embedded.in(new EmbeddedECollectionModel(List.of())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Parent of Embedded can not be a CollectionModel");
     }
 
 }

@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.ResolvableType;
 import org.springframework.hateoas.CollectionModel;
+import org.springframework.hateoas.Link;
 import org.springframework.hateoas.RepresentationModel;
 
 class HasEmbeddedDataTest {
@@ -82,5 +83,157 @@ class HasEmbeddedDataTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Classes implementing %s must also extend %s", HasEmbeddedData.class, RepresentationModel.class);
 
+    }
+
+    /**
+     * Static members can not be invoked with the model as receiver, and methods with parameters are not getters
+     */
+    @RequiredArgsConstructor
+    private static class StaticAndParameterizedMembersModel extends RepresentationModel<StaticAndParameterizedMembersModel>
+            implements HasEmbeddedData {
+
+        static final EmbeddedARepresentationModel STATIC_A = new EmbeddedARepresentationModel();
+
+        private final EmbeddedCRepresentationModel singleC;
+
+        public static EmbeddedBRepresentationModel staticB() {
+            return new EmbeddedBRepresentationModel();
+        }
+
+        public EmbeddedDRepresentationModel withD(EmbeddedDRepresentationModel d) {
+            return d;
+        }
+    }
+
+    @Test
+    void getEmbeddedData_ignoresStaticAndParameterizedMembers() {
+        var singleC = new EmbeddedCRepresentationModel();
+        var embeddeds = new StaticAndParameterizedMembersModel(singleC).getEmbeddeds();
+
+        assertThat(embeddeds.getItem(EmbeddedCRepresentationModel.class)).isSameAs(singleC);
+        assertThat(embeddeds.getItem(EmbeddedARepresentationModel.class)).isNull();
+        assertThat(embeddeds.getItem(EmbeddedBRepresentationModel.class)).isNull();
+        assertThat(embeddeds.getItem(EmbeddedDRepresentationModel.class)).isNull();
+    }
+
+    /**
+     * Computed getters that return a new collection on every invocation
+     */
+    private static class ComputedBaseModel extends RepresentationModel<ComputedBaseModel> implements HasEmbeddedData {
+
+        public CollectionModel<EmbeddedARepresentationModel> getAs() {
+            return CollectionModel.of(List.of(new EmbeddedARepresentationModel()));
+        }
+
+        public RepresentationModel<?> getC() {
+            return new EmbeddedCRepresentationModel();
+        }
+    }
+
+    private interface ProvidesBs {
+
+        default CollectionModel<EmbeddedBRepresentationModel> getBs() {
+            return CollectionModel.of(List.of(new EmbeddedBRepresentationModel()));
+        }
+    }
+
+    private static class ComputedOverridingModel extends ComputedBaseModel implements ProvidesBs {
+
+        @Override
+        public CollectionModel<EmbeddedARepresentationModel> getAs() {
+            return CollectionModel.of(List.of(new EmbeddedARepresentationModel(), new EmbeddedARepresentationModel()));
+        }
+
+        @Override
+        public CollectionModel<EmbeddedBRepresentationModel> getBs() {
+            return CollectionModel.of(List.of(new EmbeddedBRepresentationModel(), new EmbeddedBRepresentationModel()));
+        }
+
+        // Covariant return type
+        @Override
+        public EmbeddedCRepresentationModel getC() {
+            return new EmbeddedCRepresentationModel();
+        }
+    }
+
+    @Test
+    void getEmbeddedData_overriddenMethodsAreOnlyInvokedOnce() {
+        var embeddeds = new ComputedOverridingModel().getEmbeddeds();
+
+        assertThat(embeddeds.getCollection(EmbeddedARepresentationModel.class)).hasSize(2);
+        assertThat(embeddeds.getCollection(EmbeddedBRepresentationModel.class)).hasSize(2);
+        assertThat(embeddeds.getItem(EmbeddedCRepresentationModel.class)).isNotNull();
+    }
+
+    /**
+     * Overrides methods of {@link RepresentationModel} with a covariant return type, so they are declared on the subclass
+     */
+    private static class OverridingRepresentationModelMethodsModel
+            extends RepresentationModel<OverridingRepresentationModelMethodsModel> implements HasEmbeddedData {
+
+        @Override
+        public OverridingRepresentationModelMethodsModel removeLinks() {
+            return super.removeLinks();
+        }
+    }
+
+    @Test
+    void getEmbeddedData_ignoresOverriddenRepresentationModelMethods() {
+        var model = new OverridingRepresentationModelMethodsModel();
+        model.add(Link.of("/self"));
+
+        var embeddeds = model.getEmbeddeds();
+
+        assertThat(embeddeds.getItem(OverridingRepresentationModelMethodsModel.class)).isNull();
+        assertThat(model.getLinks()).containsExactly(Link.of("/self"));
+    }
+
+    private static class OuterModel extends RepresentationModel<OuterModel> {
+
+        private final String name = "outer";
+
+        /**
+         * Non-static inner class, which has a synthetic {@code this$0} field referring to the enclosing {@link OuterModel}
+         */
+        private class InnerModel extends RepresentationModel<InnerModel> implements HasEmbeddedData {
+
+            private String outerName() {
+                // Make sure the compiler can not leave out the reference to the outer instance
+                return name;
+            }
+        }
+    }
+
+    @Test
+    void getEmbeddedData_ignoresSyntheticFields() {
+        var inner = new OuterModel().new InnerModel();
+        // Sanity check: the outer reference is really present
+        assertThat(OuterModel.InnerModel.class.getDeclaredFields())
+                .anySatisfy(field -> {
+                    assertThat(field.isSynthetic()).isTrue();
+                    assertThat(field.getType()).isEqualTo(OuterModel.class);
+                });
+        assertThat(inner.outerName()).isEqualTo("outer");
+
+        assertThat(inner.getEmbeddeds().getItem(OuterModel.class)).isNull();
+    }
+
+    private static class CollectionWithEmbeddedData extends CollectionModel<EmbeddedARepresentationModel>
+            implements HasEmbeddedData {
+
+        private final EmbeddedCRepresentationModel extra = new EmbeddedCRepresentationModel();
+
+        CollectionWithEmbeddedData() {
+            super(List.of(new EmbeddedARepresentationModel()), List.of(), null);
+        }
+    }
+
+    @Test
+    void getEmbeddedData_collectionModelIsRejected() {
+        var model = new CollectionWithEmbeddedData();
+
+        assertThatThrownBy(model::getEmbeddeds)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Parent of Embedded can not be a CollectionModel");
     }
 }
