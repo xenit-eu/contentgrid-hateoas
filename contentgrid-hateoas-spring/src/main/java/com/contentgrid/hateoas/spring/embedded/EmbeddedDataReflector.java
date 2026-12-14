@@ -3,6 +3,7 @@ package com.contentgrid.hateoas.spring.embedded;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
+import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
@@ -61,7 +62,7 @@ class EmbeddedDataReflector {
     }
 
     private static Optional<MethodHandle> unreflect(MethodHandles.Lookup lookup, Field field) {
-        if (Modifier.isStatic(field.getModifiers())) {
+        if (!isAllowed(field)) {
             return Optional.empty();
         }
         try {
@@ -72,12 +73,7 @@ class EmbeddedDataReflector {
     }
 
     private static Optional<MethodHandle> unreflect(MethodHandles.Lookup lookup, Method method) {
-        if (Modifier.isStatic(method.getModifiers())) {
-            return Optional.empty();
-        }
-
-        if (method.isSynthetic()) {
-            // Don't touch compiler-generated methods
+        if (!isAllowed(method)) {
             return Optional.empty();
         }
 
@@ -96,6 +92,19 @@ class EmbeddedDataReflector {
         } catch (IllegalAccessException e) {
             return Optional.empty();
         }
+    }
+
+    private boolean isAllowed(Member member) {
+        if (Modifier.isStatic(member.getModifiers())) {
+            return false;
+        }
+
+        if (member.isSynthetic()) {
+            // Don't touch compiler-generated class members
+            return false;
+        }
+
+        return true;
     }
 
     private static final Map<Class<? extends RepresentationModel>, List<Accessor<RepresentationModel>>> RM_HANDLES_CACHE = new ConcurrentHashMap<>();
