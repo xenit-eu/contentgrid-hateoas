@@ -65,7 +65,7 @@ class EmbeddedImplTest {
         var embedded = Embedded.in(root, omitCollections)
                 .add(collectionA)
                 .add(collectionB)
-                .add((RepresentationModel<?>) collectionD)
+                .add((RepresentationModel) collectionD)
                 .add(collectionE)
                 .build();
 
@@ -207,7 +207,7 @@ class EmbeddedImplTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Only a single collection or item of %s can be added", EmbeddedARepresentationModel.class);
 
-        assertThatThrownBy(() -> builder.add(CollectionModel.of(new EmbeddedARepresentationModel())))
+        assertThatThrownBy(() -> builder.add(CollectionModel.of(List.of(new EmbeddedARepresentationModel()))))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Only a single collection or item of %s can be added", EmbeddedARepresentationModel.class);
     }

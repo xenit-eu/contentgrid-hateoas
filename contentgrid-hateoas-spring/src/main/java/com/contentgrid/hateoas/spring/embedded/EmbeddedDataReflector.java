@@ -139,17 +139,17 @@ class EmbeddedDataReflector {
      * @param representationModel The representation model to introspect
      * @return A stream of all referenced {@link RepresentationModel}s that are a candidate for embedding
      */
-    Stream<RepresentationModel<?>> getRepresentationModels(@NonNull RepresentationModel<?> representationModel) {
+    <T extends RepresentationModel<T>> Stream<T> getRepresentationModels(@NonNull RepresentationModel<?> representationModel) {
         var accessors = getRepresentationModelAccessors(representationModel.getClass());
         // The same object can be reachable through both a field and its getter; only return it once.
         // Deduplicate on identity: RepresentationModel#equals() compares links, so distinct models would collapse.
-        var seen = Collections.newSetFromMap(new IdentityHashMap<RepresentationModel<?>, Boolean>(accessors.size()));
+        var seen = Collections.newSetFromMap(new IdentityHashMap<T, Boolean>(accessors.size()));
         return accessors.stream()
                 .flatMap(accessor -> Optional.ofNullable(accessor.get(representationModel))
                         .map(value -> new ExtractedItem(accessor.type(), value))
                         .stream())
-                .filter(entry -> seen.add(entry.value()))
-                .map(ExtractedItem::typedValue);
+                .filter(entry -> seen.add((T)entry.value()))
+                .map(entry -> (T) entry.typedValue());
     }
 
     private record ExtractedItem(

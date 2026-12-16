@@ -94,6 +94,16 @@ class EmbeddedJacksonAutoConfigurationTest {
             IncludePropertiesModel includeProperties() {
                 return new IncludePropertiesModel("visible", "hidden", new SingleModel("s"), new ItemModel("e"));
             }
+
+            @GetMapping("/inherited")
+            ChildModel inherited() {
+                return new ChildModel(
+                        "the-child",
+                        CollectionModel.of(List.of(new ItemModel("a1"), new ItemModel("a2"))),
+                        new SingleModel("s"),
+                        new ItemModel("e")
+                );
+            }
         }
     }
 
@@ -225,6 +235,38 @@ class EmbeddedJacksonAutoConfigurationTest {
 
         @JsonProperty
         private final ItemModel explicit;
+    }
+
+    /**
+     * Parent model with a private field and a getter that both contain representation models
+     */
+    static class ParentModel extends RepresentationModel<ParentModel> implements HasEmbeddedData {
+
+        @Getter
+        private final String name;
+
+        private final CollectionModel<ItemModel> items;
+
+        @Getter
+        private final SingleModel single;
+
+        ParentModel(String name, CollectionModel<ItemModel> items, SingleModel single) {
+            this.name = name;
+            this.items = items;
+            this.single = single;
+        }
+    }
+
+    static class ChildModel extends ParentModel {
+
+        @Getter
+        @JsonProperty
+        private final ItemModel explicit;
+
+        ChildModel(String name, CollectionModel<ItemModel> items, SingleModel single, ItemModel explicit) {
+            super(name, items, single);
+            this.explicit = explicit;
+        }
     }
 
     @Relation(collectionRelation = "items")
@@ -362,6 +404,22 @@ class EmbeddedJacksonAutoConfigurationTest {
                     .andExpect(jsonPath("$._embedded.single.id").value("s"))
                     // explicitly included with @JsonProperty: kept
                     .andExpect(jsonPath("$.explicit.id").value("e"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {MediaTypes.HAL_JSON_VALUE, MediaTypes.HAL_FORMS_JSON_VALUE})
+        void embeddedDataOfParentModelIsRendered(String mediaType) throws Exception {
+            mockMvc.perform(get("/inherited").accept(MediaType.parseMediaType(mediaType)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("the-child"))
+                    // private field of the parent: not included
+                    .andExpect(jsonPath("$._embedded.items").doesNotExist())
+                    // getter of the parent: only in _embedded
+                    .andExpect(jsonPath("$._embedded.single.id").value("s"))
+                    .andExpect(jsonPath("$.single").doesNotExist())
+                    // explicitly included with @JsonProperty on the child: kept, but also embedded
+                    .andExpect(jsonPath("$.explicit.id").value("e"))
+                    .andExpect(jsonPath("$.embeddeds").doesNotExist());
         }
 
         @Test

@@ -6,27 +6,27 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import org.springframework.hateoas.CollectionModel;
 import org.springframework.hateoas.Link;
 import org.springframework.hateoas.LinkRelation;
 import org.springframework.hateoas.RepresentationModel;
 import org.springframework.hateoas.server.core.EmbeddedWrapper;
-import org.springframework.hateoas.server.core.EmbeddedWrappers;
+import org.springframework.util.ClassUtils;
 
 /**
  * Helper for constructing multiple {@code _embedded} items
  */
 final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
 
-    private static final EmbeddedWrappers EW = new EmbeddedWrappers(false);
-
     private final RepresentationModel<?> parent;
 
     private final boolean omitEmptyCollections;
 
-    private final Map<Class<? extends RepresentationModel<?>>, EmbeddedWrapper> wrappers = new LinkedHashMap<>();
+    private final Map<Class<? extends RepresentationModel<?>>, AbstractInternalEmbeddedWrapper> wrappers = new LinkedHashMap<>();
 
     EmbeddedImpl(@NonNull RepresentationModel<?> parent, boolean omitEmptyCollections) {
         this.parent = parent;
@@ -39,31 +39,28 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
     }
 
     @Override
-    public EmbeddedBuilder add(CollectionModel<?> collectionModel) {
-        if (collectionModel == null) {
+    public <T extends RepresentationModel<T>> EmbeddedBuilder add(@NonNull Collection<T> items, Class<T> itemType) {
+        if (items.isEmpty() && (omitEmptyCollections || itemType == null)) {
             return this;
         }
-        var content = collectionModel.getContent();
-        var resolvedType = collectionModel.getResolvableType()
-                .as(CollectionModel.class) // Resolve down to the collection model, so we can determine the item type based on the generic parameter
-                .getGeneric(0) // First generic parameter of CollectionModel<T> is the type
-                .resolve();
-        if (content.isEmpty()) {
-            if (!omitEmptyCollections && resolvedType != null) {
-                addNew(EW.emptyCollectionOf(resolvedType));
-            }
-            return this;
-        }
-        var embeddedWrapper = EW.wrap(content);
-        if (resolvedType != null) {
-            embeddedWrapper = new TypedEmbeddedWrapper(embeddedWrapper, resolvedType);
-        }
-        addNew(embeddedWrapper);
 
+        addNew(TypedCollectionEmbeddedWrapper.of(items, itemType));
         return this;
     }
 
-    private void addNew(EmbeddedWrapper wrapper) {
+    @Override
+    public <T extends RepresentationModel<T>> EmbeddedBuilder add(CollectionModel<T> collectionModel) {
+        if (collectionModel == null) {
+            return this;
+        }
+        var itemType = (Class<T>)collectionModel.getResolvableType()
+                .as(CollectionModel.class) // Resolve down to the collection model, so we can determine the item type based on the generic parameter
+                .getGeneric(0) // First generic parameter of CollectionModel<T> is the type
+                .resolve();
+        return add(collectionModel.getContent(), itemType);
+    }
+
+    private void addNew(AbstractInternalEmbeddedWrapper wrapper) {
         var targetType = (Class<? extends RepresentationModel<?>>) wrapper.getRelTargetType().asSubclass(RepresentationModel.class);
         if (wrappers.putIfAbsent(targetType, wrapper) != null) {
             throw new IllegalArgumentException("Only a single collection or item of %s can be added".formatted(targetType));
@@ -71,13 +68,13 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
     }
 
     @Override
-    public EmbeddedBuilder add(RepresentationModel<?> representationModel) {
+    public <T extends RepresentationModel<T>> EmbeddedBuilder add(T representationModel) {
         if (representationModel instanceof CollectionModel<?> collectionModel) {
-            return add(collectionModel);
+            return add((CollectionModel) collectionModel);
         }
 
         if (representationModel != null) {
-            addNew(EW.wrap(representationModel));
+            addNew(new ItemEmbeddedWrapper<>(representationModel));
         }
 
         return this;
@@ -89,11 +86,11 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
         if (wrapper == null) {
             return TypedCollectionModel.empty(type);
         }
-        if (!wrapper.isCollectionValue()) {
-            throw new IllegalArgumentException("Type %s is not present as a collection".formatted(type));
+        if (wrapper instanceof TypedCollectionEmbeddedWrapper<?> collectionWrapper) {
+            return TypedCollectionModel.of((Collection<T>)collectionWrapper.getValue(), (Class<T>)collectionWrapper.getRelTargetType());
         }
 
-        return TypedCollectionModel.of((Collection<T>)wrapper.getValue(), type);
+        throw new IllegalArgumentException("Type %s is not present as a collection".formatted(type));
     }
 
     @Override
@@ -159,8 +156,8 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
 
         private final RepresentationModel<?> parent;
 
-        public DelegatingCollectionModel(@NonNull RepresentationModel<?> parent, Collection<EmbeddedWrapper> wrappers) {
-            super(wrappers);
+        public DelegatingCollectionModel(@NonNull RepresentationModel<?> parent, Collection<? extends EmbeddedWrapper> wrappers) {
+            super((Iterable<EmbeddedWrapper>) wrappers);
             this.parent = parent;
         }
 
@@ -176,6 +173,88 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
         public CollectionModel<EmbeddedWrapper> add(Link link) {
             parent.add(link);
             return this;
+        }
+    }
+
+    private abstract static sealed class AbstractInternalEmbeddedWrapper implements EmbeddedWrapper {
+
+    }
+
+    @RequiredArgsConstructor
+    private static final class TypedCollectionEmbeddedWrapper<T> extends AbstractInternalEmbeddedWrapper {
+        @NonNull
+        private final Collection<T> items;
+        @NonNull
+        private final Class<T> itemType;
+
+        public static <T> TypedCollectionEmbeddedWrapper<T> of(@NonNull Collection<T> items, Class<T> itemType) {
+            if(itemType == null) {
+                itemType = (Class<T>) items.stream()
+                        .filter(Objects::nonNull)
+                        .<Class<?>>map(Object::getClass)
+                        .reduce(ClassUtils::determineCommonAncestor)
+                        .orElseThrow(() -> new IllegalArgumentException("itemType must be provided when items may be empty"));
+            }
+            return new TypedCollectionEmbeddedWrapper<>(
+                    items,
+                    itemType
+            );
+        }
+
+        @Override
+        public Optional<LinkRelation> getRel() {
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean hasRel(LinkRelation rel) {
+            return false;
+        }
+
+        @Override
+        public boolean isCollectionValue() {
+            return true;
+        }
+
+        @Override
+        public Collection<T> getValue() {
+            return items;
+        }
+
+        @Override
+        public Class<? extends T> getRelTargetType() {
+            return itemType;
+        }
+    }
+
+    @RequiredArgsConstructor
+    private static final class ItemEmbeddedWrapper<T> extends AbstractInternalEmbeddedWrapper {
+        @NonNull
+        private final T item;
+
+        @Override
+        public Optional<LinkRelation> getRel() {
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean hasRel(LinkRelation rel) {
+            return false;
+        }
+
+        @Override
+        public boolean isCollectionValue() {
+            return false;
+        }
+
+        @Override
+        public T getValue() {
+            return item;
+        }
+
+        @Override
+        public Class<? extends T> getRelTargetType() {
+            return (Class<? extends T>) item.getClass();
         }
     }
 

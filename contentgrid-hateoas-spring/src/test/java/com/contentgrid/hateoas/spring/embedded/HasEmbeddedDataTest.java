@@ -294,4 +294,80 @@ class HasEmbeddedDataTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Parent of Embedded can not be a CollectionModel");
     }
+
+    /**
+     * A parent model that holds representation models in private fields (without getters) and in a public getter
+     */
+    @RequiredArgsConstructor
+    private static class ParentModel<T extends ParentModel<T>> extends RepresentationModel<T> implements HasEmbeddedData {
+
+        private final CollectionModel<EmbeddedARepresentationModel> parentAs;
+
+        @Getter
+        private final EmbeddedBRepresentationModel parentB;
+
+        public EmbeddedERepresentationModel getParentE() {
+            return new EmbeddedERepresentationModel();
+        }
+    }
+
+    private static class ChildModel extends ParentModel<ChildModel> {
+
+        private final EmbeddedCRepresentationModel childC;
+
+        @Getter
+        private final EmbeddedDRepresentationModel childD;
+
+        ChildModel(CollectionModel<EmbeddedARepresentationModel> parentAs, EmbeddedBRepresentationModel parentB,
+                EmbeddedCRepresentationModel childC, EmbeddedDRepresentationModel childD) {
+            super(parentAs, parentB);
+            this.childC = childC;
+            this.childD = childD;
+        }
+    }
+
+    @Test
+    void getEmbeddedData_inheritedFromParentModel() {
+        var parentAs = TypedCollectionModel.of(List.of(new EmbeddedARepresentationModel()), EmbeddedARepresentationModel.class);
+        var parentB = new EmbeddedBRepresentationModel();
+        var childC = new EmbeddedCRepresentationModel();
+        var childD = new EmbeddedDRepresentationModel();
+
+        var embeddeds = new ChildModel(parentAs, parentB, childC, childD).getEmbeddeds();
+
+        // Members declared on the child
+        assertThat(embeddeds.getItem(EmbeddedCRepresentationModel.class)).isSameAs(childC);
+        assertThat(embeddeds.getItem(EmbeddedDRepresentationModel.class)).isSameAs(childD);
+        // Members declared on the parent
+        assertThat(embeddeds.getCollection(EmbeddedARepresentationModel.class)).isEmpty(); // Not present: private field from parent is not taken
+        assertThat(embeddeds.getItem(EmbeddedBRepresentationModel.class)).isSameAs(parentB); // Present: public getter from parent is taken
+        assertThat(embeddeds.getItem(EmbeddedERepresentationModel.class)).isNotNull(); // Present: public getter from parent is taken
+    }
+
+    /**
+     * A child model of a plain representation model that does not implement {@link HasEmbeddedData} itself
+     */
+    private static class PlainParentModel extends RepresentationModel<PlainParentModel> {
+
+        private final EmbeddedARepresentationModel parentA = new EmbeddedARepresentationModel();
+
+        EmbeddedARepresentationModel parentA() {
+            return parentA;
+        }
+    }
+
+    private static class HasEmbeddedDataChildModel extends PlainParentModel implements HasEmbeddedData {
+
+        private final EmbeddedBRepresentationModel childB = new EmbeddedBRepresentationModel();
+    }
+
+    @Test
+    void getEmbeddedData_childOfPlainRepresentationModel() {
+        var model = new HasEmbeddedDataChildModel();
+
+        var embeddeds = model.getEmbeddeds();
+
+        assertThat(embeddeds.getItem(EmbeddedBRepresentationModel.class)).isSameAs(model.childB);
+        assertThat(embeddeds.getItem(EmbeddedARepresentationModel.class)).isNull(); // Not present: private field and package-private method on parent
+    }
 }

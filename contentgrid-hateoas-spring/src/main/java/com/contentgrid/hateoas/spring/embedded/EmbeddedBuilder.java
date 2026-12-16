@@ -1,7 +1,6 @@
 package com.contentgrid.hateoas.spring.embedded;
 
 import com.contentgrid.hateoas.spring.annotations.PublicApi;
-import com.contentgrid.hateoas.spring.server.TypedCollectionModel;
 import java.util.Collection;
 import lombok.NonNull;
 import org.springframework.hateoas.CollectionModel;
@@ -21,10 +20,7 @@ public sealed interface EmbeddedBuilder permits EmbeddedImpl {
      * the collection is empty. If omitted and the collection is empty; no empty embedded list will be added
      * @return The helper, for chaining
      */
-    default <T extends RepresentationModel<?>> EmbeddedBuilder add(@NonNull Collection<T> items, Class<T> itemType) {
-        var cm = TypedCollectionModel.of(items, itemType);
-        return add(cm);
-    }
+    <T extends RepresentationModel<T>> EmbeddedBuilder add(@NonNull Collection<T> items, Class<T> itemType);
 
     /**
      * Add a new embedded collection
@@ -33,7 +29,7 @@ public sealed interface EmbeddedBuilder permits EmbeddedImpl {
      * is empty. If no fallback type is present; no empty embedded list will be added
      * @return The helper, for chaining
      */
-    EmbeddedBuilder add(CollectionModel<?> collectionModel);
+    <T extends RepresentationModel<T>> EmbeddedBuilder add(CollectionModel<T> collectionModel);
 
     /**
      * Add a new embedded item
@@ -43,7 +39,7 @@ public sealed interface EmbeddedBuilder permits EmbeddedImpl {
      * @param representationModel The item model to embed. It will be omitted when {@code null}
      * @return The helper, for chaining
      */
-    EmbeddedBuilder add(RepresentationModel<?> representationModel);
+    <T extends RepresentationModel<T>> EmbeddedBuilder add(T representationModel);
 
     /**
      * @return The finished embedded object
