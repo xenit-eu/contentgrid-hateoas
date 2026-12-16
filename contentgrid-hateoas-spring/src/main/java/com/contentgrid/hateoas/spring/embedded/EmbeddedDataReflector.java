@@ -1,5 +1,6 @@
 package com.contentgrid.hateoas.spring.embedded;
 
+import com.contentgrid.hateoas.spring.server.TypedCollectionModel;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
@@ -11,13 +12,14 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.SneakyThrows;
 import lombok.experimental.UtilityClass;
+import org.springframework.core.ResolvableType;
+import org.springframework.hateoas.CollectionModel;
 import org.springframework.hateoas.RepresentationModel;
 
 /**
@@ -26,7 +28,10 @@ import org.springframework.hateoas.RepresentationModel;
 @UtilityClass
 class EmbeddedDataReflector {
 
-    record Accessor<T>(@NonNull MethodHandle handle) {
+    record Accessor<T>(
+            @NonNull MethodHandle handle,
+            @NonNull ResolvableType type
+    ) {
 
         public <U> Optional<Accessor<U>> asAssignableTo(Class<U> type) {
             if (isAssignableTo(type)) {
@@ -35,8 +40,8 @@ class EmbeddedDataReflector {
             return Optional.empty();
         }
 
-        public boolean isAssignableTo(@NonNull Class<?> type) {
-            return type.isAssignableFrom(handle.type().returnType());
+        public boolean isAssignableTo(@NonNull Class<?> other) {
+            return ResolvableType.forClass(other).isAssignableFrom(type);
         }
 
         @SneakyThrows
@@ -52,27 +57,27 @@ class EmbeddedDataReflector {
 
         return Stream.concat(
                 Arrays.stream(type.getDeclaredFields())
-                        .flatMap(f -> unreflect(lookup, f).stream())  // Gain access to all the fields that our context class can access
-                        .map(Accessor::new),
+                        .flatMap(f -> unreflect(lookup, f).stream()),  // Gain access to all the fields that our context class can access
                 Arrays.stream(type.getMethods())
                         .flatMap(m -> unreflect(lookup, m).stream()) // Gain access to all the methods that our context class can access
-                        .distinct()
-                        .map(Accessor::new)
         );
     }
 
-    private static Optional<MethodHandle> unreflect(MethodHandles.Lookup lookup, Field field) {
+    private static Optional<Accessor<?>> unreflect(MethodHandles.Lookup lookup, Field field) {
         if (!isAllowed(field)) {
             return Optional.empty();
         }
         try {
-            return Optional.of(lookup.unreflectGetter(field));
+            return Optional.ofNullable(new Accessor<>(
+                    lookup.unreflectGetter(field),
+                    ResolvableType.forField(field)
+            ));
         } catch (IllegalAccessException e) {
             return Optional.empty();
         }
     }
 
-    private static Optional<MethodHandle> unreflect(MethodHandles.Lookup lookup, Method method) {
+    private static Optional<Accessor<?>> unreflect(MethodHandles.Lookup lookup, Method method) {
         if (!isAllowed(method)) {
             return Optional.empty();
         }
@@ -91,7 +96,10 @@ class EmbeddedDataReflector {
         }
 
         try {
-            return Optional.of(lookup.unreflect(method));
+            return Optional.of(new Accessor<>(
+                    lookup.unreflect(method),
+                    ResolvableType.forMethodReturnType(method)
+            ));
         } catch (IllegalAccessException e) {
             return Optional.empty();
         }
@@ -127,6 +135,7 @@ class EmbeddedDataReflector {
 
     /**
      * Obtain all {@link RepresentationModel}s that are referenced by a {@link RepresentationModel}
+     *
      * @param representationModel The representation model to introspect
      * @return A stream of all referenced {@link RepresentationModel}s that are a candidate for embedding
      */
@@ -136,9 +145,30 @@ class EmbeddedDataReflector {
         // Deduplicate on identity: RepresentationModel#equals() compares links, so distinct models would collapse.
         var seen = Collections.newSetFromMap(new IdentityHashMap<RepresentationModel<?>, Boolean>(accessors.size()));
         return accessors.stream()
-                .<RepresentationModel<?>>map(a -> a.get(representationModel))
-                .filter(Objects::nonNull) // Null objects are never added to the embedded anyways
-                .filter(seen::add);
+                .flatMap(accessor -> Optional.ofNullable(accessor.get(representationModel))
+                        .map(value -> new ExtractedItem(accessor.type(), value))
+                        .stream())
+                .filter(entry -> seen.add(entry.value()))
+                .map(ExtractedItem::typedValue);
+    }
+
+    private record ExtractedItem(
+            ResolvableType type,
+            RepresentationModel<?> value
+    ) {
+        private Optional<ResolvableType> itemType() {
+            if (value instanceof CollectionModel<?>) {
+                return Optional.of(type.as(CollectionModel.class)
+                        .getGeneric(0));
+            }
+            return Optional.empty();
+        }
+
+        public RepresentationModel<?> typedValue() {
+            return itemType()
+                    .<RepresentationModel<?>>map(itemType -> TypedCollectionModel.of((CollectionModel<?>) value).withFallbackType(itemType))
+                    .orElse(value);
+        }
     }
 
 }

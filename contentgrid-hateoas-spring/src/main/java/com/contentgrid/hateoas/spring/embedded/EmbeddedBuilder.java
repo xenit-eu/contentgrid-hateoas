@@ -1,6 +1,7 @@
 package com.contentgrid.hateoas.spring.embedded;
 
 import com.contentgrid.hateoas.spring.annotations.PublicApi;
+import com.contentgrid.hateoas.spring.server.TypedCollectionModel;
 import java.util.Collection;
 import lombok.NonNull;
 import org.springframework.hateoas.CollectionModel;
@@ -16,15 +17,12 @@ public sealed interface EmbeddedBuilder permits EmbeddedImpl {
      * Add a new embedded collection of representation models
      *
      * @param items The collection of items to embed
-     * @param fallbackType Optionally, the type of the items in the collection for deriving the link relation in case
+     * @param itemType Optionally, the type of the items in the collection for deriving the link relation in case
      * the collection is empty. If omitted and the collection is empty; no empty embedded list will be added
      * @return The helper, for chaining
      */
-    default <T extends RepresentationModel<?>> EmbeddedBuilder add(@NonNull Collection<T> items, Class<T> fallbackType) {
-        var cm = CollectionModel.of(items);
-        if (items.isEmpty() && fallbackType != null) {
-            cm = cm.withFallbackType(fallbackType);
-        }
+    default <T extends RepresentationModel<?>> EmbeddedBuilder add(@NonNull Collection<T> items, Class<T> itemType) {
+        var cm = TypedCollectionModel.of(items, itemType);
         return add(cm);
     }
 

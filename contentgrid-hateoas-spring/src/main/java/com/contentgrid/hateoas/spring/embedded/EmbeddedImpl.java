@@ -1,13 +1,16 @@
 package com.contentgrid.hateoas.spring.embedded;
 
+import com.contentgrid.hateoas.spring.server.TypedCollectionModel;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import lombok.NonNull;
 import org.springframework.hateoas.CollectionModel;
 import org.springframework.hateoas.Link;
+import org.springframework.hateoas.LinkRelation;
 import org.springframework.hateoas.RepresentationModel;
 import org.springframework.hateoas.server.core.EmbeddedWrapper;
 import org.springframework.hateoas.server.core.EmbeddedWrappers;
@@ -41,20 +44,21 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
             return this;
         }
         var content = collectionModel.getContent();
+        var resolvedType = collectionModel.getResolvableType()
+                .as(CollectionModel.class) // Resolve down to the collection model, so we can determine the item type based on the generic parameter
+                .getGeneric(0) // First generic parameter of CollectionModel<T> is the type
+                .resolve();
         if (content.isEmpty()) {
-            if (omitEmptyCollections) {
-                return this;
-            }
-            var resolvedType = collectionModel.getResolvableType()
-                    .as(CollectionModel.class) // Resolve down to the collection model, so we can determine the item type based on the generic parameter
-                    .getGeneric(0) // First generic parameter of CollectionModel<T> is the type
-                    .resolve();
-            if (resolvedType != null) {
+            if (!omitEmptyCollections && resolvedType != null) {
                 addNew(EW.emptyCollectionOf(resolvedType));
             }
-        } else {
-            addNew(EW.wrap(content));
+            return this;
         }
+        var embeddedWrapper = EW.wrap(content);
+        if (resolvedType != null) {
+            embeddedWrapper = new TypedEmbeddedWrapper(embeddedWrapper, resolvedType);
+        }
+        addNew(embeddedWrapper);
 
         return this;
     }
@@ -83,18 +87,13 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
     public <T extends RepresentationModel<T>> CollectionModel<T> getCollection(@NonNull Class<T> type) {
         var wrapper = wrappers.get(type);
         if (wrapper == null) {
-            return CollectionModel.empty(type);
+            return TypedCollectionModel.empty(type);
         }
         if (!wrapper.isCollectionValue()) {
             throw new IllegalArgumentException("Type %s is not present as a collection".formatted(type));
         }
 
-        var model = CollectionModel.of((Collection<T>)wrapper.getValue());
-        if (model.getContent().isEmpty()) {
-            // Only add a fallback type when it's necessary because the collection is empty
-            model = model.withFallbackType(type);
-        }
-        return model;
+        return TypedCollectionModel.of((Collection<T>)wrapper.getValue(), type);
     }
 
     @Override
@@ -120,6 +119,40 @@ final class EmbeddedImpl implements Embedded, EmbeddedBuilder {
     @JsonProperty
     CollectionModel<?> toCollectionModel()  {
         return new DelegatingCollectionModel(parent, wrappers.values());
+    }
+
+    /**
+     * {@link EmbeddedWrapper} that uses a fixed rel target type, instead of deriving it from the wrapped value
+     */
+    private record TypedEmbeddedWrapper(
+            @NonNull EmbeddedWrapper delegate,
+            @NonNull Class<?> relTargetType
+    ) implements EmbeddedWrapper {
+
+        @Override
+        public Optional<LinkRelation> getRel() {
+            return delegate.getRel();
+        }
+
+        @Override
+        public boolean hasRel(LinkRelation rel) {
+            return delegate.hasRel(rel);
+        }
+
+        @Override
+        public boolean isCollectionValue() {
+            return delegate.isCollectionValue();
+        }
+
+        @Override
+        public Object getValue() {
+            return delegate.getValue();
+        }
+
+        @Override
+        public Class<?> getRelTargetType() {
+            return relTargetType;
+        }
     }
 
     private static class DelegatingCollectionModel extends CollectionModel<EmbeddedWrapper> {

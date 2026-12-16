@@ -3,6 +3,7 @@ package com.contentgrid.hateoas.spring.embedded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.contentgrid.hateoas.spring.server.TypedCollectionModel;
 import java.util.List;
 import lombok.Builder;
 import lombok.Getter;
@@ -56,8 +57,8 @@ class HasEmbeddedDataTest {
 
     @Test
     void getEmbeddedData() {
-        var collectionA = CollectionModel.of(List.of(new EmbeddedARepresentationModel(), new EmbeddedARepresentationModel()));
-        var collectionB = CollectionModel.of(List.of(new EmbeddedBRepresentationModel()));
+        var collectionA = TypedCollectionModel.of(List.of(new EmbeddedARepresentationModel(), new EmbeddedARepresentationModel()), EmbeddedARepresentationModel.class);
+        var collectionB = TypedCollectionModel.of(List.of(new EmbeddedBRepresentationModel()), EmbeddedBRepresentationModel.class);
         var singleC = new EmbeddedCRepresentationModel();
 
         var root = RootRepresentationModel.builder()
@@ -74,6 +75,63 @@ class HasEmbeddedDataTest {
         assertThat(embeddeds.getCollection(EmbeddedERepresentationModel.class)).size().isEqualTo(1);
         assertThat(embeddeds.getItem(EmbeddedDRepresentationModel.class)).isNull();
         assertThat(embeddeds.getItem(RootRepresentationModel.class)).isNull();
+    }
+
+    private static class EmbeddedBaseRepresentationModel extends RepresentationModel<EmbeddedBaseRepresentationModel> {
+    }
+
+    private static class EmbeddedSubARepresentationModel extends EmbeddedBaseRepresentationModel {
+    }
+
+    private static class EmbeddedSubBRepresentationModel extends EmbeddedBaseRepresentationModel {
+    }
+
+    @RequiredArgsConstructor
+    private static class BaseTypedFieldModel extends RepresentationModel<BaseTypedFieldModel> implements HasEmbeddedData {
+        private final CollectionModel<EmbeddedBaseRepresentationModel> items;
+    }
+
+    @RequiredArgsConstructor
+    private static class BaseTypedGetterModel extends RepresentationModel<BaseTypedGetterModel> implements HasEmbeddedData {
+        private final List<EmbeddedBaseRepresentationModel> items;
+
+        public CollectionModel<EmbeddedBaseRepresentationModel> getItems() {
+            return CollectionModel.of(items);
+        }
+    }
+
+    /**
+     * When the collection is declared with a base class, but only a single subclass is present in the collection,
+     * the collection must still be registered with the declared base class (and not with the subclass).
+     */
+    @Test
+    void getEmbeddedData_fieldWithSingleSubclass_usesDeclaredBaseType() {
+        List<EmbeddedBaseRepresentationModel> items = List.of(new EmbeddedSubARepresentationModel(), new EmbeddedSubARepresentationModel());
+
+        var embeddeds = new BaseTypedFieldModel(CollectionModel.of(items)).getEmbeddeds();
+
+        assertThat(embeddeds.getCollection(EmbeddedBaseRepresentationModel.class))
+                .isEqualTo(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class));
+    }
+
+    @Test
+    void getEmbeddedData_getterWithSingleSubclass_usesDeclaredBaseType() {
+        List<EmbeddedBaseRepresentationModel> items = List.of(new EmbeddedSubARepresentationModel());
+
+        var embeddeds = new BaseTypedGetterModel(items).getEmbeddeds();
+
+        assertThat(embeddeds.getCollection(EmbeddedBaseRepresentationModel.class))
+                .isEqualTo(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class));
+    }
+
+    @Test
+    void getEmbeddedData_fieldWithMultipleSubclasses_usesDeclaredBaseType() {
+        List<EmbeddedBaseRepresentationModel> items = List.of(new EmbeddedSubARepresentationModel(), new EmbeddedSubBRepresentationModel());
+
+        var embeddeds = new BaseTypedFieldModel(CollectionModel.of(items)).getEmbeddeds();
+
+        assertThat(embeddeds.getCollection(EmbeddedBaseRepresentationModel.class))
+                .isEqualTo(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class));
     }
 
     @Test

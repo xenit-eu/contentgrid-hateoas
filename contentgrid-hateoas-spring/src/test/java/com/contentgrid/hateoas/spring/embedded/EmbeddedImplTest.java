@@ -3,6 +3,7 @@ package com.contentgrid.hateoas.spring.embedded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.contentgrid.hateoas.spring.server.TypedCollectionModel;
 import java.util.List;
 import lombok.NonNull;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,15 @@ class EmbeddedImplTest {
 
     }
 
+    private static class EmbeddedBaseRepresentationModel extends RepresentationModel<EmbeddedBaseRepresentationModel> {
+    }
+
+    private static class EmbeddedSubARepresentationModel extends EmbeddedBaseRepresentationModel {
+    }
+
+    private static class EmbeddedSubBRepresentationModel extends EmbeddedBaseRepresentationModel {
+    }
+
     private static class EmbeddedECollectionModel extends CollectionModel<EmbeddedERepresentationModel> {
         EmbeddedECollectionModel(@NonNull Iterable<EmbeddedERepresentationModel> items) {
             super(items, List.of(), ResolvableType.forClass(EmbeddedERepresentationModel.class));
@@ -47,9 +57,9 @@ class EmbeddedImplTest {
     void createAndAddCollectionModel(boolean omitCollections) {
         var root = new RootRepresentationModel();
 
-        var collectionA = CollectionModel.of(List.of(new EmbeddedARepresentationModel(), new EmbeddedARepresentationModel()));
-        var collectionB = CollectionModel.of(List.of(new EmbeddedBRepresentationModel()));
-        var collectionD = CollectionModel.empty(EmbeddedDRepresentationModel.class);
+        var collectionA = TypedCollectionModel.of(List.of(new EmbeddedARepresentationModel(), new EmbeddedARepresentationModel()), EmbeddedARepresentationModel.class);
+        var collectionB = TypedCollectionModel.of(List.of(new EmbeddedBRepresentationModel()), EmbeddedBRepresentationModel.class);
+        var collectionD = TypedCollectionModel.empty(EmbeddedDRepresentationModel.class);
         var collectionE = new EmbeddedECollectionModel(List.of());
 
         var embedded = Embedded.in(root, omitCollections)
@@ -62,8 +72,8 @@ class EmbeddedImplTest {
         assertThat(embedded.getCollection(EmbeddedARepresentationModel.class)).isEqualTo(collectionA);
         assertThat(embedded.getCollection(EmbeddedBRepresentationModel.class)).isEqualTo(collectionB);
         assertThat(embedded.getCollection(EmbeddedCRepresentationModel.class))
-                .isInstanceOfSatisfying(CollectionModel.class, cm -> {
-                    var expectedType = ResolvableType.forClassWithGenerics(CollectionModel.class, ResolvableType.forClassWithGenerics(EmbeddedCRepresentationModel.class, new Class[0]));
+                .isInstanceOfSatisfying(TypedCollectionModel.class, cm -> {
+                    var expectedType = ResolvableType.forClassWithGenerics(TypedCollectionModel.class, ResolvableType.forClassWithGenerics(EmbeddedCRepresentationModel.class, new Class[0]));
                     assertThat(expectedType.equalsType(cm.getResolvableType()))
                             .withFailMessage("Expected type %s to equal %s", expectedType, cm.getResolvableType())
                             .isTrue();
@@ -97,17 +107,17 @@ class EmbeddedImplTest {
                 .add(collectionD, EmbeddedDRepresentationModel.class)
                 .build();
 
-        assertThat(embedded.getCollection(EmbeddedARepresentationModel.class)).isEqualTo(CollectionModel.of(collectionA));
-        assertThat(embedded.getCollection(EmbeddedBRepresentationModel.class)).isEqualTo(CollectionModel.of(collectionB));
+        assertThat(embedded.getCollection(EmbeddedARepresentationModel.class)).isEqualTo(TypedCollectionModel.of(collectionA, EmbeddedARepresentationModel.class));
+        assertThat(embedded.getCollection(EmbeddedBRepresentationModel.class)).isEqualTo(TypedCollectionModel.of(collectionB, EmbeddedBRepresentationModel.class));
         assertThat(embedded.getCollection(EmbeddedCRepresentationModel.class))
-                .isInstanceOfSatisfying(CollectionModel.class, cm -> {
-                    var expectedType = ResolvableType.forClassWithGenerics(CollectionModel.class, ResolvableType.forClassWithGenerics(EmbeddedCRepresentationModel.class, new Class[0]));
+                .isInstanceOfSatisfying(TypedCollectionModel.class, cm -> {
+                    var expectedType = ResolvableType.forClassWithGenerics(TypedCollectionModel.class, ResolvableType.forClassWithGenerics(EmbeddedCRepresentationModel.class, new Class[0]));
                     assertThat(expectedType.equalsType(cm.getResolvableType()))
                             .withFailMessage("Expected type %s to equal %s", expectedType, cm.getResolvableType())
                             .isTrue();
                 })
                 .isEmpty();
-        assertThat(embedded.getCollection(EmbeddedDRepresentationModel.class)).isEqualTo(CollectionModel.empty(EmbeddedDRepresentationModel.class));
+        assertThat(embedded.getCollection(EmbeddedDRepresentationModel.class)).isEqualTo(TypedCollectionModel.empty(EmbeddedDRepresentationModel.class));
 
         assertThatThrownBy(() -> embedded.getItem(EmbeddedARepresentationModel.class))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -115,6 +125,47 @@ class EmbeddedImplTest {
 
         assertThat(embedded.getItem(EmbeddedCRepresentationModel.class))
                 .isNull();
+    }
+
+    /**
+     * When the collection is declared with a base class, but only a single subclass is present in the collection,
+     * the collection must still be registered with the base class (and not with the subclass).
+     */
+    @ParameterizedTest
+    @ValueSource(booleans =  {true, false})
+    void collectionOfSingleSubclass_usesDeclaredBaseType(boolean omitCollections) {
+        var root = new RootRepresentationModel();
+
+        List<EmbeddedBaseRepresentationModel> items = List.of(new EmbeddedSubARepresentationModel(), new EmbeddedSubARepresentationModel());
+
+        var fromRawCollection = Embedded.in(root, omitCollections)
+                .add(items, EmbeddedBaseRepresentationModel.class)
+                .build();
+
+        assertThat(fromRawCollection.getCollection(EmbeddedBaseRepresentationModel.class))
+                .isEqualTo(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class));
+
+        var fromTypedCollectionModel = Embedded.in(root, omitCollections)
+                .add(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class))
+                .build();
+
+        assertThat(fromTypedCollectionModel.getCollection(EmbeddedBaseRepresentationModel.class))
+                .isEqualTo(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans =  {true, false})
+    void collectionOfMultipleSubclasses_usesDeclaredBaseType(boolean omitCollections) {
+        var root = new RootRepresentationModel();
+
+        List<EmbeddedBaseRepresentationModel> items = List.of(new EmbeddedSubARepresentationModel(), new EmbeddedSubBRepresentationModel());
+
+        var embedded = Embedded.in(root, omitCollections)
+                .add(items, EmbeddedBaseRepresentationModel.class)
+                .build();
+
+        assertThat(embedded.getCollection(EmbeddedBaseRepresentationModel.class))
+                .isEqualTo(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class));
     }
 
     @Test
