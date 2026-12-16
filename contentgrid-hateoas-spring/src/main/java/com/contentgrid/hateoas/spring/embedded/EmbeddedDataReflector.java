@@ -41,7 +41,7 @@ class EmbeddedDataReflector {
         }
 
         public boolean isAssignableTo(@NonNull Class<?> other) {
-            return ResolvableType.forClass(other).isAssignableFrom(type);
+            return ResolvableType.forClass(other).isAssignableFromResolvedPart(type);
         }
 
         @SneakyThrows
@@ -70,7 +70,7 @@ class EmbeddedDataReflector {
         try {
             return Optional.ofNullable(new Accessor<>(
                     lookup.unreflectGetter(field),
-                    ResolvableType.forField(field)
+                    ResolvableType.forField(field, lookup.lookupClass())
             ));
         } catch (IllegalAccessException e) {
             return Optional.empty();
@@ -98,7 +98,7 @@ class EmbeddedDataReflector {
         try {
             return Optional.of(new Accessor<>(
                     lookup.unreflect(method),
-                    ResolvableType.forMethodReturnType(method)
+                    ResolvableType.forMethodReturnType(method, lookup.lookupClass())
             ));
         } catch (IllegalAccessException e) {
             return Optional.empty();
@@ -166,6 +166,7 @@ class EmbeddedDataReflector {
 
         public RepresentationModel<?> typedValue() {
             return itemType()
+                    .filter(itemType -> itemType != ResolvableType.NONE)
                     .<RepresentationModel<?>>map(itemType -> TypedCollectionModel.of((CollectionModel<?>) value).withFallbackType(itemType))
                     .orElse(value);
         }

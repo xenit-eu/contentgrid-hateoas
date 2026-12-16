@@ -134,6 +134,77 @@ class HasEmbeddedDataTest {
                 .isEqualTo(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class));
     }
 
+    /**
+     * Generic getter in a parent class, where the generic type is only specialized in the child class
+     */
+    @RequiredArgsConstructor
+    private static abstract class GenericParentModel<E extends RepresentationModel<E>>
+            extends RepresentationModel<GenericParentModel<E>> implements HasEmbeddedData {
+        private final List<E> items;
+
+        public CollectionModel<E> getItems() {
+            return CollectionModel.of(items);
+        }
+    }
+
+    private static class SpecializedChildModel extends GenericParentModel<EmbeddedBaseRepresentationModel> {
+        SpecializedChildModel(List<EmbeddedBaseRepresentationModel> items) {
+            super(items);
+        }
+    }
+
+    /**
+     * The item type of an inherited getter must be resolved against the concrete model class,
+     * instead of only against the declaring (parent) class.
+     */
+    @Test
+    void getEmbeddedData_inheritedGenericGetter_resolvesTypeAgainstConcreteClass() {
+        List<EmbeddedBaseRepresentationModel> items = List.of(new EmbeddedSubARepresentationModel(), new EmbeddedSubARepresentationModel());
+
+        var embeddeds = new SpecializedChildModel(items).getEmbeddeds();
+
+        assertThat(embeddeds.getCollection(EmbeddedBaseRepresentationModel.class))
+                .isEqualTo(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class));
+    }
+
+    @RequiredArgsConstructor
+    private static class UntypedFieldModel extends RepresentationModel<UntypedFieldModel> implements HasEmbeddedData {
+        private final RepresentationModel<?> items;
+    }
+
+    @RequiredArgsConstructor
+    private static class UntypedGetterModel extends RepresentationModel<UntypedGetterModel> implements HasEmbeddedData {
+        private final List<EmbeddedBaseRepresentationModel> items;
+
+        public RepresentationModel<?> getItems() {
+            return TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class);
+        }
+    }
+
+    /**
+     * When the declared type has no collection item type (e.g. {@code RepresentationModel<?>}),
+     * the type information of the {@link TypedCollectionModel} itself must be kept.
+     */
+    @Test
+    void getEmbeddedData_untypedField_keepsTypedCollectionModelType() {
+        List<EmbeddedBaseRepresentationModel> items = List.of(new EmbeddedSubARepresentationModel(), new EmbeddedSubARepresentationModel());
+        var collection = TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class);
+
+        var embeddeds = new UntypedFieldModel(collection).getEmbeddeds();
+
+        assertThat(embeddeds.getCollection(EmbeddedBaseRepresentationModel.class)).isEqualTo(collection);
+    }
+
+    @Test
+    void getEmbeddedData_untypedGetter_keepsTypedCollectionModelType() {
+        List<EmbeddedBaseRepresentationModel> items = List.of(new EmbeddedSubARepresentationModel());
+
+        var embeddeds = new UntypedGetterModel(items).getEmbeddeds();
+
+        assertThat(embeddeds.getCollection(EmbeddedBaseRepresentationModel.class))
+                .isEqualTo(TypedCollectionModel.of(items, EmbeddedBaseRepresentationModel.class));
+    }
+
     @Test
     void getEmbeddedData_noRepresentationModel() {
         var object = new HasEmbeddedData() {};
