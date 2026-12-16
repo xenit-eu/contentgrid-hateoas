@@ -7,7 +7,7 @@ import org.springframework.hateoas.CollectionModel;
 import org.springframework.hateoas.RepresentationModel;
 
 /**
- * Helper for constructing multiple {@code _embedded} items in a HAL {@link RepresentationModel}
+ * Builder for constructing {@link Embedded} objects from other representation models
  */
 @PublicApi
 public sealed interface EmbeddedBuilder permits EmbeddedImpl {
@@ -18,7 +18,7 @@ public sealed interface EmbeddedBuilder permits EmbeddedImpl {
      * @param items The collection of items to embed
      * @param itemType Optionally, the type of the items in the collection for deriving the link relation in case
      * the collection is empty. If omitted and the collection is empty; no empty embedded list will be added
-     * @return The helper, for chaining
+     * @return The builder, for chaining
      */
     <T extends RepresentationModel<T>> EmbeddedBuilder add(@NonNull Collection<T> items, Class<T> itemType);
 
@@ -27,7 +27,7 @@ public sealed interface EmbeddedBuilder permits EmbeddedImpl {
      *
      * @param collectionModel The collection model to embed. The fallback type of the collection will be used in case it
      * is empty. If no fallback type is present; no empty embedded list will be added
-     * @return The helper, for chaining
+     * @return The builder, for chaining
      */
     <T extends RepresentationModel<T>> EmbeddedBuilder add(CollectionModel<T> collectionModel);
 
@@ -37,7 +37,7 @@ public sealed interface EmbeddedBuilder permits EmbeddedImpl {
      * If the embedded item is a {@link CollectionModel}, then {@link #add(CollectionModel)} will be used to add all items of the collection
      *
      * @param representationModel The item model to embed. It will be omitted when {@code null}
-     * @return The helper, for chaining
+     * @return The builder, for chaining
      */
     <T extends RepresentationModel<T>> EmbeddedBuilder add(T representationModel);
 
