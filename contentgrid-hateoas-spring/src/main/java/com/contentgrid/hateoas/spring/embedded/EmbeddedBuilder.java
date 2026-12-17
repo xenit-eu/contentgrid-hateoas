@@ -1,0 +1,48 @@
+package com.contentgrid.hateoas.spring.embedded;
+
+import com.contentgrid.hateoas.spring.annotations.PublicApi;
+import java.util.Collection;
+import lombok.NonNull;
+import org.springframework.hateoas.CollectionModel;
+import org.springframework.hateoas.RepresentationModel;
+
+/**
+ * Builder for constructing {@link Embedded} objects from other representation models
+ */
+@PublicApi
+public sealed interface EmbeddedBuilder permits EmbeddedImpl {
+
+    /**
+     * Add a new embedded collection of representation models
+     *
+     * @param items The collection of items to embed
+     * @param itemType Optionally, the type of the items in the collection for deriving the link relation in case
+     * the collection is empty. If omitted and the collection is empty; no empty embedded list will be added
+     * @return The builder, for chaining
+     */
+    <T extends RepresentationModel<T>> EmbeddedBuilder add(@NonNull Collection<T> items, Class<T> itemType);
+
+    /**
+     * Add a new embedded collection
+     *
+     * @param collectionModel The collection model to embed. The fallback type of the collection will be used in case it
+     * is empty. If no fallback type is present; no empty embedded list will be added
+     * @return The builder, for chaining
+     */
+    <T extends RepresentationModel<T>> EmbeddedBuilder add(CollectionModel<T> collectionModel);
+
+    /**
+     * Add a new embedded item
+     * <p>
+     * If the embedded item is a {@link CollectionModel}, then {@link #add(CollectionModel)} will be used to add all items of the collection
+     *
+     * @param representationModel The item model to embed. It will be omitted when {@code null}
+     * @return The builder, for chaining
+     */
+    <T extends RepresentationModel<T>> EmbeddedBuilder add(T representationModel);
+
+    /**
+     * @return The finished embedded object
+     */
+    Embedded build();
+}

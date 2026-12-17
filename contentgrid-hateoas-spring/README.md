@@ -2,6 +2,9 @@
 
 Extensions to [Spring HATEOAS](https://github.com/spring-projects/spring-hateoas)
 
+ - [Affordances](#affordances)
+ - [Embedded](#embedded)
+
 ## Affordances
 
 An extension to make configuring custom affordances easier.
@@ -140,4 +143,99 @@ HalFormsConfiguration halFormsConfiguration(HalConfiguration halConfiguration) {
 }
 ```
 
-## Pagination
+## Embedded
+
+An extension to make it easier to manage `_embedded` data in HAL objects.
+
+The two main entrypoints for this extension are:
+
+* [`Embedded#in`](src/main/java/com/contentgrid/hateoas/spring/embedded/Embedded.java) for managing `_embedded` data
+* [`HasEmbeddedData`](src/main/java/com/contentgrid/hateoas/spring/embedded/HasEmbeddedData.java) for automatically creating the `Embedded` object
+
+### `Embedded`
+
+The `Embedded` object can be used to access spring-hateoas `RepresentationModel`s that are embedded inside an other `RepresentationModel`.
+
+When using HAL or HAL-FORMS serialization, `Embedded` also handles the serialization to the `_embedded` field.
+At the same time, all the fields that are placed inside `Embedded` are automatically ignored by Jackson.
+
+```java
+class MyRootRepresentationModel extends RepresentationModel<MyRootRepresentationModel> { 
+    
+   private final String myOtherField;
+   
+   private final CollectionModel<ChildRepresentationModel> children;
+   
+   private final NestedRepresentationModel nested;
+   
+   @JsonUnwrapped // Must be unwrapped, so _embedded is placed directly on the representation model
+   public Embedded getEmbeddeds() {
+      return Embedded.in(this)
+              .add(children) // Add a CollectionModel to the embedded
+              .add(nested) // Add a single RepresentationModel subclass to the embedded
+              .build();
+   }
+}
+
+@Relation(collectionRelation = "xyz:child")
+class ChildRepresentationModel extends RepresentationModel<ChildRepresentationModel> {
+   private String id;
+    
+}
+
+@Relation("xyz:nested")
+class NestedRepresentationModel extends RepresentationModel<NestedRepresentationModel> {
+    private String name;
+    
+}
+```
+
+When such an object is serialized as a HAL or HAL-FORMS response, it renders to a structure like:
+
+```json
+{
+  "myOtherField": "my-value",
+  "_embedded": {
+     "xyz:child": [
+        {
+           "id": "123"
+        }
+     ],
+     "xyz:nested": {
+        "name": "nested name"
+     }
+  }
+}
+```
+
+From the Java API, the embedded objects can be accessed as well:
+
+```java
+MyRootRepresentationModel root;
+var childCollection = root.getEmbeddeds().getCollection(ChildRepresentationModel.class); // The CollectionModel<ChildRepresentationModel> (or an empty collection if it's absent)
+var nestedItem = root.getEmbeddeds().getItem(NestedRepresentationModel.class); // The NestedRepresentationModel (or null if it's absent)
+```
+
+### `HasEmbeddedData`
+
+By implementing the `HasEmbeddedData` interface, manual construction of the `Embedded` object can be avoided for most common cases.
+
+The `Embedded` object is automatically constructed from all fields that hold a `RepresentationModel` and all methods that return a `RepresentationModel`.
+
+Re-taking the example from above, the implementation of `getEmbeddeds()` can be removed and replaced by implementing the `HasEmbeddedData` interface.
+
+```java
+class MyRootRepresentationModel extends RepresentationModel<MyRootRepresentationModel> implements HasEmbeddedData {
+
+   private final String myOtherField;
+
+   private final CollectionModel<ChildRepresentationModel> children;
+
+   private final NestedRepresentationModel nested;
+
+}
+```
+
+> [!NOTE]
+> The `HasEmbeddedData` interface makes use of reflection to access fields and methods.
+> It _only_ reads non-static fields declared in the class itself, and only calls non-static public methods that take no parameters and return a `RepresentationModel`
