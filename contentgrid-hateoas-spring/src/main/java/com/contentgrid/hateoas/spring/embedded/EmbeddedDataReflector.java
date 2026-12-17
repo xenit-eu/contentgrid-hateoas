@@ -55,11 +55,12 @@ class EmbeddedDataReflector {
         // The private lookup ensures all handles are resolved as if they were accessed by the RepresentationModel class itself
         var lookup = MethodHandles.privateLookupIn(type, MethodHandles.lookup());
 
+        // First methods, then fields; so getters that do 'something extra' are called instead of their field being accessed directly
         return Stream.concat(
-                Arrays.stream(type.getDeclaredFields())
-                        .flatMap(f -> unreflect(lookup, f).stream()),  // Gain access to all the fields that our context class can access
                 Arrays.stream(type.getMethods())
-                        .flatMap(m -> unreflect(lookup, m).stream()) // Gain access to all the methods that our context class can access
+                        .flatMap(m -> unreflect(lookup, m).stream()), // Gain access to all the methods that our context class can access
+                Arrays.stream(type.getDeclaredFields())
+                        .flatMap(f -> unreflect(lookup, f).stream())  // Gain access to all the fields that our context class can access
         );
     }
 
